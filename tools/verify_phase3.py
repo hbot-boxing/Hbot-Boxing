@@ -283,6 +283,47 @@ def check_matches(onnx_path):
             f"{scope}，无 NaN、无异常倒地")
 
 
+def check_official_tools(onnx_path):
+    """G3-10：官方工具优先；自写统计的 match.json 须有同目录 replay.hdf5 可核对。"""
+    from src.export.export_onnx import file_sha256
+
+    validate = list(EVAL_DIR.glob("validate_v*.log")) + list(EVAL_DIR.glob("validation_v*.json"))
+    bench = list(EVAL_DIR.glob("benchmark_v*.log"))
+    views = list(EVAL_DIR.glob("*/view*.log")) + list(EVAL_DIR.glob("view*.log"))
+    ours = file_sha256(onnx_path) if onnx_path and Path(onnx_path).is_file() else ""
+    counted, orphan = 0, []
+    for path in sorted(EVAL_DIR.glob("match*/**/match.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        except Exception:  # noqa: BLE001
+            continue
+        ids = (payload.get("summary") or {}).get("model_id") or []
+        if ours and (not ids or ids[0] != ours):
+            continue
+        counted += 1
+        if not list(path.parent.glob("replay*.hdf5")):
+            orphan.append(str(path.parent.relative_to(ROOT)))
+    if orphan:
+        add("G3-10", "官方工具优先 / 统计来源一致", "FAIL",
+            f"{len(orphan)} 个 match.json 无同目录回放：{orphan[:3]}")
+        return
+    missing = []
+    if not validate:
+        missing.append("官方 validate 日志")
+    if not bench:
+        missing.append("官方 benchmark 日志")
+    if not views:
+        missing.append("官方 replay --view 日志")
+    if not counted:
+        missing.append("本模型的对局统计")
+    if missing:
+        add("G3-10", "官方工具优先 / 统计来源一致", "BLOCKED", "缺：" + "、".join(missing))
+        return
+    add("G3-10", "官方工具优先 / 统计来源一致", "PASS",
+        f"validate {len(validate)} 份、benchmark {len(bench)} 份、view {len(views)} 份；"
+        f"本模型 {counted} 局统计均附 replay.hdf5")
+
+
 CPU_GATES = (
     ("G3-01", "ONNX 输入 obs[1,1097] float32"),
     ("G3-02", "ONNX 输出 target_pose[1,225] float32"),
@@ -321,6 +362,7 @@ def run_checks(onnx_path, ckpt="", samples=5, evidence=True):
         check_validate()
         check_benchmark()
         check_matches(onnx_path)
+        check_official_tools(onnx_path)
     return list(CHECKS)
 
 

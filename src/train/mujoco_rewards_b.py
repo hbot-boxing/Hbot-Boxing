@@ -177,7 +177,7 @@ def terms(agent):
             "engagement_reward",
             1.2,
             engagement_reward,
-            dict(asset_cfg=own, stand_off_m=1.05, sigma_m=0.30),
+            dict(asset_cfg=own, stand_off_m=0.85, sigma_m=0.25),
         ),
         (
             "terminate_reward",
@@ -262,7 +262,7 @@ def terms(agent):
             "clinch_penalty",
             1.0,
             clinch_penalty,
-            dict(asset_cfg=own, near_m=0.9, rate=1.0, cap_s=2.5),
+            dict(asset_cfg=own, near_m=0.55, rate=1.0, cap_s=2.5),
         ),
         (
             "complete_punch_reward",

@@ -331,7 +331,7 @@ def run_benchmark(onnx_path, label, stamp):
              f"官方 benchmark 未产出 JSON（rc={proc.returncode}，{cost:.0f}s）→ {log_name}", log_name)
         return {"gate": "G3-06", "status": "BLOCKED", "evidence": log_name, "metrics": {}}
     ok, metrics = judge(payload)
-    result = summary(metrics, log_name)
+    result = summary(metrics, log_name, ok)
     step(6, "完整链耗时 ≤ 10ms", result["status"], result["detail"], log_name)
     return result
 

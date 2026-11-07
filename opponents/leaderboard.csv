@@ -1,0 +1,5 @@
+round_date,candidate,candidate_sha8,opponent,opponent_sha8,side,score_for,score_against,hits_for,hits_against,max_impulse_ns,result,source
+2026-11-05,atk11,9989e18e,v2,b12ad306,red,34,4,34,4,7.69,win,02-vs-v2-先手
+2026-11-05,atk11,9989e18e,v2,b12ad306,blue,11,1000,11,0,8.17,loss,03-vs-v2-后手（被 KO）
+2026-11-05,atk11,9989e18e,v3,82d5fb55,red,12,7,12,7,8.06,win,04-vs-v3-先手
+2026-11-05,atk11,9989e18e,v3,82d5fb55,blue,20,6,20,6,8.03,win,05-vs-v3-后手

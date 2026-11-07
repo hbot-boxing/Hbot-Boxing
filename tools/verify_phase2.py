@@ -23,6 +23,23 @@ EVAL_DIR = ROOT / "outputs" / "eval"
 OFFICIAL = ROOT / "holoboxing"
 PARAM_LIMIT = 12_500_000
 MIN_EPISODES = 20
+PPO_CONFIG = ROOT / "src" / "train" / "configs" / "ppo.yaml"
+OFFICIAL_CONFIG = OFFICIAL / "training" / "configs" / "training.json"
+DEVIATION_DOC = ROOT / "docs" / "偏离登记.md"
+EXTERNAL_AUTH_DOC = ROOT / "docs" / "外部数据授权.md"
+FORBIDDEN_SOURCES = ("interhuman", "smpl", "amass", "motion-x", "motionx", "cmu-mocap")
+PARAM_MAP = {
+    "seed": "seed",
+    "num_envs": "num_envs",
+    "rollout_steps": "num_steps_per_env",
+    "epochs": "num_learning_epochs",
+    "gamma": "gamma",
+    "lam": "lam",
+    "clip": "clip_param",
+    "lr": "learning_rate",
+    "entropy": "entropy_coef",
+    "init_std": "init_noise_std",
+}
 
 CHECKS = []
 
@@ -139,6 +156,89 @@ def check_reward_official():
             "引用官方 scoring_config / fall_rules / mujoco_rewards，无硬编码阈值")
 
 
+def check_data_source():
+    """G2-09：数据来源白名单——只用官方数据，外部数据集须有授权登记。"""
+    bases = [ROOT / "src", ROOT / "scripts"]
+    suffixes = {".py", ".yaml", ".yml", ".json", ".sh", ".md"}
+    hits = []
+    for base in bases:
+        if not base.exists():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file() or path.suffix.lower() not in suffixes:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace").lower()
+            for name in FORBIDDEN_SOURCES:
+                if name in text:
+                    hits.append(f"{path.relative_to(ROOT)}:{name}")
+    if not hits:
+        add("G2-09", "数据来源白名单（仅官方数据）", "PASS",
+            f"扫描 {len(bases)} 个目录，未发现外部数据集引用")
+    elif EXTERNAL_AUTH_DOC.exists():
+        add("G2-09", "数据来源白名单（仅官方数据）", "PASS",
+            f"发现外部数据引用 {len(hits)} 处，已附授权凭证 {EXTERNAL_AUTH_DOC.name}")
+    else:
+        add("G2-09", "数据来源白名单（仅官方数据）", "FAIL",
+            f"发现外部数据引用但无 {EXTERNAL_AUTH_DOC.name}：{hits[:5]}")
+
+
+def _parse_flat_yaml(path):
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        values[key.strip()] = value.strip()
+    return values
+
+
+def _as_float(text):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def check_provenance():
+    """G2-10：训练超参与官方配置逐项比对，不一致须登记 docs/偏离登记.md。"""
+    if not OFFICIAL_CONFIG.exists():
+        add("G2-10", "超参与官方配置一致或已登记偏离", "BLOCKED",
+            f"缺官方配置 {OFFICIAL_CONFIG.relative_to(ROOT)}（holoboxing 未软链）")
+        return
+    if not PPO_CONFIG.exists():
+        add("G2-10", "超参与官方配置一致或已登记偏离", "FAIL", "缺少 src/train/configs/ppo.yaml")
+        return
+    try:
+        ours = _parse_flat_yaml(PPO_CONFIG)
+        official = json.loads(OFFICIAL_CONFIG.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        add("G2-10", "超参与官方配置一致或已登记偏离", "FAIL", f"无法解析配置：{exc}")
+        return
+    deviation = DEVIATION_DOC.read_text(encoding="utf-8") if DEVIATION_DOC.exists() else ""
+    compared, registered, unregistered = 0, [], []
+    for ours_key, official_key in PARAM_MAP.items():
+        if ours_key not in ours or official_key not in official:
+            continue
+        a, b = _as_float(ours[ours_key]), _as_float(official[official_key])
+        if a is None or b is None:
+            continue
+        compared += 1
+        if abs(a - b) <= max(1e-12, 1e-9 * abs(b)):
+            continue
+        item = f"{ours_key}={ours[ours_key]}（官方 {official_key}={official[official_key]}）"
+        if official_key in deviation or ours_key in deviation:
+            registered.append(item)
+        else:
+            unregistered.append(item)
+    if unregistered:
+        add("G2-10", "超参与官方配置一致或已登记偏离", "FAIL",
+            f"{compared} 项比对，未登记偏离 {len(unregistered)} 项：{unregistered[:4]}")
+    else:
+        add("G2-10", "超参与官方配置一致或已登记偏离", "PASS",
+            f"{compared} 项比对：一致 {compared - len(registered)} 项，已登记偏离 {len(registered)} 项")
+
+
 def _train_log():
     path = TRAIN_DIR / "train_log.csv"
     if not path.exists():
@@ -212,7 +312,7 @@ def main():
     report_deps()
 
     for fn in (check_policy, check_params, check_preprocessing_unity, check_reward_official,
-               check_convergence, check_rollout_episodes):
+               check_convergence, check_rollout_episodes, check_data_source, check_provenance):
         fn()
 
     local_ok = all(c["status"] == "PASS" for c in CHECKS if c["status"] != "BLOCKED")
