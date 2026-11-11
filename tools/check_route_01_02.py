@@ -90,6 +90,10 @@ def load_policy(onnx_path, use_cuda=True):
 
     opts = ort.SessionOptions()
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    # 本机 15.6G 内存 + 2G swap 常满，ORT 的 arena 预分配会额外吃掉数 GB，
+    # 实测不加这两行时单个 env 峰值 9.2G 会被 OOM killer 杀掉。
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
     providers = []
     if use_cuda:
         import torch
