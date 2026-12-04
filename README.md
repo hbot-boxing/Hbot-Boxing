@@ -36,7 +36,7 @@ Unitree G1 戴拳套的 1v1 拳击对抗。官方采用两层控制架构：
 | 有效手击 | 178 | 同口径 10 局累计 |
 | 被打 | 29 | 同口径 10 局累计 |
 | 我方倒地 | 0 | 同口径 10 局累计 |
-| 最终模型大小 | 2,359,997 字节 | `submit/final1269.onnx` |
+| 最终候选模型大小 | 2,359,997 字节 | 最终候选 |
 | 早期版本完整链耗时 | 4.29 ms | 本机基准，非最终候选 |
 
 说明：
@@ -106,11 +106,11 @@ source scripts/train_env.sh
 "$HB_PY" -m src.train.train --config src/train/configs/ppo.yaml --updates 16
 
 # 导出 ONNX
-"$HB_PY" -m src.export.export_onnx --ckpt outputs/train/ckpt_0016.pt --out submit/model.onnx
+"$HB_PY" -m src.export.export_onnx --ckpt outputs/train/ckpt_0016.pt --out model.onnx
 
 # 官方镜像校验与对战
-scripts/run_validate.sh submit/model.onnx --benchmark
-scripts/run_match.sh submit/model.onnx models/atk11_20261105.onnx outputs/eval/match
+scripts/run_validate.sh model.onnx --benchmark
+scripts/run_match.sh model.onnx opponent.onnx outputs/eval/match
 
 # 一键验收：ckpt → ONNX → 校验 → 测速 → 简报
 scripts/accept.sh outputs/train/ckpt_0016.pt
@@ -133,11 +133,7 @@ H-Bot/
 ├── scripts/                  # 环境、训练、校验、对局、验收脚本
 ├── tools/                    # 门禁、探针、汇总、回放与端侧检查
 ├── specs/                    # 任务规格
-├── assets/demo/              # 演示回放
-├── submit/                   # 提交模型（不入库）
-├── models/                   # 对手/基线模型（不入库）
-├── handover/                 # 合作方交接材料（不入库）
-└── outputs/                  # 训练/评测产物（不入库）
+└── assets/demo/              # 演示回放
 ```
 
 ## 8. 关键经验
@@ -163,14 +159,7 @@ H-Bot/
 - [RDK S600 端侧调研](docs/RDK-S600-端侧调研.md) — 算子支持与量化约束
 - [偏离登记](docs/偏离登记.md) — 与官方训练配置的差异
 
-## 10. 仓库分层
-
-| 层级 | 内容 | 是否入库 |
-| --- | --- | --- |
-| 公开层（面试/二次比赛） | README、`src/`、`scripts/`、`tools/`、`configs/`、`docs/` 当前主线文档、`assets/demo/` | 是 |
-| 自用层（本地） | `docs/学习记录/`、`handover/`、`outputs/`、`models/`、`submit/`、权重/数据/日志 | 否，`.gitignore` 已排除 |
-
-## 11. 边界与声明
+## 10. 边界与声明
 
 - 官方代码、资源包、底层控制器、评测镜像均不入库，只通过官方入口获取。
 - 模型由合作方训练；本仓库的贡献是接口适配、训练/评测工具链、ONNX 导出校验、回放与端侧调研。
