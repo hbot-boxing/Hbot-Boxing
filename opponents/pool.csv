@@ -1,5 +1,4 @@
 id,version,sha256,size_bytes,path,source_pkg,added_date,role,notes
-v1,policy_v1,2069ca94bc76598c5b297b13e57da9754b05fe1b1e19d67a1ec246708a22759a,5135076,models/policy_v1_20261103.onnx,,2026-11-03,baseline,未剪枝初版；本机完整链 4.29ms
-v2,atk4_c96_v2,b12ad306e0284f01327944f9f1524b088553ae72792b292138be323629800683,2341146,models/atk4_c96_v2_20261104.onnx,atk4-c96-v2.1-20261104.tar.gz,2026-11-04,opponent,无 OneHot；镜像 validate PASS
-v3,atk6_v3,82d5fb554a3b7c32fcc4b0acb6a85748647734989d746a426df529cd1a5aa53f,2341146,submit/atk6_v3_20261105.onnx,atk6-v3-20261104.tar.gz,2026-11-05,opponent,提交候选兼对手；本机 5.36ms
-atk11,atk11,9989e18e2442e8efb3a8caeda7d60c40686f5092c0d28ecc7e02d55bfcb68855,2359996,models/atk11_20261105.onnx,atk11-5局-20261105.tar.gz,2026-11-05,opponent,对局用的训练版（525 节点 / OneHot×2）；bpu 版 9da9d061… 输出差 0.0
+final1269,final1269,12c7574c49fa6d2f2702ada61c8162d1ab2deedae42fae5e6e89898feb72962b,2359997,submit/final1269.onnx,,2026-12-03,baseline,十局同口径 9胜1平0负；A 交付的最终候选
+atk11,atk11,9989e18e2442e8efb3a8caeda7d60c40686f5092c0d28ecc7e02d55bfcb68855,2359996,models/atk11_20261105.onnx,atk11-5局-20261105.tar.gz,2026-11-05,opponent,强对手基线；525 节点 / OneHot×2
+ice1,ice1-v9,f3e4f7f077dba1995c2b2a97b59e23a1ddce8555c5732ce53fe176be744afce1,2359996,ice1-v9.onnx,,2026-11-18,opponent,更强压制对手；用于评测对照

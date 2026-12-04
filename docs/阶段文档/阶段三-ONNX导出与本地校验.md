@@ -278,5 +278,4 @@ python3 tools/verify_phase3.py --onnx models/policy_v{N}_{YYYYMMDD}.onnx \
 
 ## 相关文档
 
-- [阶段二：策略模型设计与训练](./阶段二-策略模型设计与训练.md)
-- [阶段四：平台提交与对战迭代](./阶段四-平台提交与对战迭代.md)
+- [架构文档](../架构文档.md)

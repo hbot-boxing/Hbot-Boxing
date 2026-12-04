@@ -1,109 +1,90 @@
-# H-Bot 拳击竞赛（赛题二）
+# H-Bot 1v1 拳击策略：仿真训练、评测与端侧部署
 
-H-Bot 地平线机甲巅峰赛·赛题二：Unitree G1 戴拳套的 1v1 拳击对抗。
-本仓库是参赛侧的工程实现：官方环境接入、观测/动作适配、上层策略训练、本地对战评测与阶段性门禁自证。
+> H-Bot 地平线机甲巅峰赛·赛题二。团队项目：模型由合作方训练，本仓库负责观测/动作适配、训练与评测工具链、ONNX 导出校验、回放分析和 RDK S600 端侧调研。
 
-- 官方代码与资源包只读，仓库里以 `holoboxing`（软链或克隆）引用，不修改官方实现。
-- 全部验收结论按三态记录：`PASS` / `FAIL` / `BLOCKED`，无法检查的项不得记为通过。
+## 1. 项目概览
 
-## 1. 接口与硬约束
+Unitree G1 戴拳套的 1v1 拳击对抗。官方采用两层控制架构：
+
+- **高层策略**：输入 `obs[1,1097]`，输出 `target_pose[1,225]`（25 个关键点 × 位置 3 + X 轴 3 + Z 轴 3）。
+- **下层控制器**：HoloMotion 2.0，固定模型 `model_10500.onnx`，由主办方统一提供。
+
+硬约束：
 
 | 项 | 要求 |
 | --- | --- |
-| 模型输入 | `obs` float32 `[1,1097]` |
-| 模型输出 | `target_pose` float32 `[1,225]`（25 槽 × [位置3 + X轴3 + Z轴3]，X/Z 必须正交单位向量） |
-| 模型文件 | < 50,000,000 字节（float32 参数量上限约 12.5M） |
-| 完整链推理 | ≤ 10ms（初赛 RTX 5090，决赛 RDK S600） |
-| 场地/时长 | 5m × 5m，每局 60s；有效命中 ≥ 5N·s（20ms 窗口），同手间隔 ≥ 200ms；倒地 < 0.30m，连续倒地 3s 判 KO |
+| 模型文件 | 严格小于 50,000,000 字节 |
+| 完整推理链 | 平均 ≤ 10 ms（初赛 RTX 5090，决赛 RDK S600） |
+| 场地/时长 | 5 m × 5 m，单回合 60 s |
+| 有效手击 | 20 ms 窗口法向冲量 ≥ 5 N·s，同手间隔 ≥ 200 ms |
+| 倒地 | 骨盆/躯干原点低于 0.30 m 且持续 3 s 判 KO |
 
-## 2. 目录结构
+## 2. 我负责的部分
 
+- 环境接入、观测切分与动作还原适配器，保证训练与推理共用同一份接口。
+- PPO 训练入口、奖励注册表接入与训练配置。
+- ONNX 导出、PyTorch/ONNX 数值一致性校验、官方镜像 `--validate` 与本地对战。
+- 10/18/20 局评测口径、对局汇总、回放分析与可视化服务。
+- 阶段门禁脚本、验收流水线、RDK S600 算子与 BPU 支持调研。
+- 交接材料整理、奖励版本对比与实验登记。
+
+## 3. 结果
+
+| 指标 | 数值 | 口径 |
+| --- | --- | --- |
+| 对局战绩 | 9 胜 1 平 0 负 | 10 个对手各 1 局，奇偶局换边 |
+| 有效手击 | 178 | 同口径 10 局累计 |
+| 被打 | 29 | 同口径 10 局累计 |
+| 我方倒地 | 0 | 同口径 10 局累计 |
+| 最终模型大小 | 2,359,997 字节 | `submit/final1269.onnx` |
+| 早期版本完整链耗时 | 4.29 ms | 本机基准，非最终候选 |
+
+说明：
+
+- 178 次有效手击中 149 次来自四个旧我方策略，不能外推为对所有强手都有优势。
+- 最终候选的完整链 ≤10 ms 验收未完成；端侧耗时必须以 RDK S600 实机 `hrt_model_exec` 为准。
+- 结果来自合作方训练的模型，本仓库负责评测与部署链路；仓库不把团队成绩写成个人训练成果。
+
+演示回放：[assets/demo/replay_showcase.mp4](assets/demo/replay_showcase.mp4)
+
+## 4. 技术栈
+
+Python、PyTorch、MuJoCo、NVIDIA Warp、PPO/AMP、ONNX/onnxruntime、Docker、RDK S600 BPU、Bash。
+
+## 5. 数据流
+
+```text
+官方仿真观测 obs[1097]
+        │
+        ▼
+高层策略（MLP）
+        │
+        ▼
+target_pose[225] ──► HoloMotion 2.0 固定下层控制器 ──► 关节控制
+        │
+        └──► ONNX Runtime（提交/端侧）
 ```
-H-Bot/
-├── docs/                     # 比赛规则、架构、阶段任务、阶段审查（门禁权威来源）
-├── scripts/
-│   ├── setup_env.sh          # 阶段一环境准备（镜像、官方代码、基础自检）
-│   ├── train_env.sh          # 阶段二环境变量（内存限制、PYTHONPATH），需 source
-│   ├── run_validate.sh       # 官方镜像校验单个 ONNX
-│   └── run_match.sh          # 官方镜像跑双模型对战
-├── src/
-│   ├── adapters/             # obs[1097] 切分 / target_pose[225] 还原（训练与推理共用同一份）
-│   ├── models/policy.py      # 上层策略网络（1,280,883 参数）
-│   ├── train/                # PPO 训练入口、奖励、配置
-│   └── eval/torch_rollout.py # torch 原生对战评测（不依赖 ONNX 导出）
-├── tools/
-│   ├── verify_phase1.py      # 阶段一门禁（G1-01~G1-10）
-│   └── verify_phase2.py      # 阶段二门禁（G2-01~G2-08）
-└── outputs/                  # 训练/评测/门禁产物（不入库）
+
+评测链路：
+
+```text
+checkpoint ──► ONNX 导出 ──► 接口/数值校验 ──► 官方镜像对局 ──► 汇总与回放
 ```
 
-## 3. 环境要求
+## 6. 快速开始
 
-- Ubuntu 22.04+，NVIDIA GPU（≥ 8GB 显存），驱动 ≥ 525
-- Docker + NVIDIA Container Toolkit（只有官方镜像复现、`--validate`、真实对战需要）
-- Python 3.10（系统 Python 即可），`git`、`curl`
-- 内存建议 ≥ 24GB；16GB 机器必须 source `scripts/train_env.sh`（见 §5.5）
-
-## 4. 部署步骤
-
-### 4.1 克隆仓库
-
-```bash
-git clone git@github.com:hbot-boxing/Hbot-Boxing.git H-Bot
-cd H-Bot
-```
-
-### 4.2 取得官方代码
-
-镜像里带官方代码，但训练与评测脚本需要在宿主机 import 官方包，因此宿主机也要一份只读副本：
+### 6.1 取得官方代码与资源
 
 ```bash
 git clone --depth 1 https://github.com/HorizonRobotics/HoloMotion.git /mnt/hbotdata/tmp/HoloMotion
 ln -sfn /mnt/hbotdata/tmp/HoloMotion/holoboxing ./holoboxing
-```
 
-### 4.3 官方评测镜像
-
-```bash
 docker pull horizonrobotics/holomotion:holoboxing-eval-v12-amd64
 ```
 
-镜像内含 warp 1.11.0 / mujoco 3.5.0 / mujoco-warp 3.5.0 / onnxruntime 1.22.0，**但没有 torch**，所以训练与 torch 评测走宿主机环境。
+资源包放到 `/mnt/hbotdata/tmp/HoloMotion/thirdparties/HoloMotion_assets/holoboxing`；底层控制器按官方 `holoboxing/evaluation/frozen-model.json` 下载到 `/mnt/hbotdata/tmp/HoloMotion/models/holomotion-v2`，并用官方 `verify_bundle` 校验。
 
-### 4.4 资源包与底层控制器
-
-资源包（G1 机器人模型、拳台场景）：HuggingFace `HorizonRobotics/HoloMotion_assets` 的 `holoboxing/` 子目录，放到
-
-```
-/mnt/hbotdata/tmp/HoloMotion/thirdparties/HoloMotion_assets/holoboxing
-```
-
-底层控制器（HoloMotion 2.0，约 1.65GB）：按官方清单 `holoboxing/evaluation/frozen-model.json` 下载，国内建议走 hf-mirror：
-
-```bash
-BASE="https://hf-mirror.com/HorizonRobotics/HoloMotion_models/resolve/e3c90dd1f7483d02d3b4d2e5fb3a359c6ff9c67a/HoloMotion_motion_tracking_model_v2.0.0"
-DEST=/mnt/hbotdata/tmp/HoloMotion/models/holomotion-v2
-mkdir -p "$DEST/exported"
-for f in config.yaml link_command_modes.json exported/model_10500.onnx; do
-  curl -L -C - --retry 20 --retry-all-errors -o "$DEST/$f" "$BASE/$f"
-done
-```
-
-下载后必须按官方清单校验 size + sha256：
-
-```bash
-PYTHONPATH=/mnt/hbotdata/tmp/HoloMotion python3 -c \
-  "from holoboxing.evaluation.models import verify_bundle; \
-   print(verify_bundle('/mnt/hbotdata/tmp/HoloMotion/models/holomotion-v2'))"
-# 期望输出：/mnt/hbotdata/tmp/HoloMotion/models/holomotion-v2
-```
-
-> 官方 `python -m holoboxing download` 的 URL 硬编码 `huggingface.co`，国内会超时；用上面的 hf-mirror 等价下载后再用官方 `verify_bundle` 校验即可。
-> 注意 hf-mirror 对 `HoloMotion_models` **不能**加 `datasets/` 前缀，加了会 404。
-
-### 4.5 Python 训练环境
-
-系统缺 `python3-venv` 时用 `virtualenv`；复用已有的 torch，避免重新下载 900MB 轮子：
+### 6.2 Python 环境
 
 ```bash
 pip install --user virtualenv
@@ -112,107 +93,85 @@ python3 -m virtualenv --system-site-packages "$HOME/hb-env"
   warp-lang==1.11.0 mujoco==3.5.0 mujoco-warp==3.5.0 \
   onnx==1.18.0 onnxruntime-gpu==1.22.0 PyYAML==6.0.2 \
   omegaconf loguru tabulate h5py scipy tqdm gdown huggingface_hub
-```
 
-自检（`warp-lang` 自带 CUDA Toolkit，宿主机不需要装 `/usr/local/cuda`）：
-
-```bash
-"$HOME/hb-env/bin/python" -c "import warp as wp; wp.init()"
-# Warp 1.11.0 initialized: CUDA Toolkit 12.9, Driver xx
-# "cuda:0" : "NVIDIA GeForce ..." (x GiB, sm_8x)
-```
-
-### 4.6 环境变量
-
-```bash
 source scripts/train_env.sh
 ```
 
-该脚本导出 `MALLOC_ARENA_MAX=2`、`MALLOC_TRIM_THRESHOLD_`、`MALLOC_MMAP_THRESHOLD_`、`OMP_NUM_THREADS=1` 与 `PYTHONPATH`（官方仓库根 + 本仓库根）。
-`MALLOC_*` 只在进程启动前生效，所以必须 `source`，在 Python 里设无效。
+`MALLOC_*` 必须在 Python 进程启动前生效，因此 `train_env.sh` 只能 `source`，不能直接执行。
 
-## 5. 跑起来
-
-所有命令都在仓库根执行，先 `source scripts/train_env.sh`。
-
-### 5.1 训练（官方 MuJoCo 训练环境 + 本仓库 PPO）
+### 6.3 训练、导出与评测
 
 ```bash
+# 训练
 "$HB_PY" -m src.train.train --config src/train/configs/ppo.yaml --updates 16
+
+# 导出 ONNX
+"$HB_PY" -m src.export.export_onnx --ckpt outputs/train/ckpt_0016.pt --out submit/model.onnx
+
+# 官方镜像校验与对战
+scripts/run_validate.sh submit/model.onnx --benchmark
+scripts/run_match.sh submit/model.onnx models/atk11_20261105.onnx outputs/eval/match
+
+# 一键验收：ckpt → ONNX → 校验 → 测速 → 简报
+scripts/accept.sh outputs/train/ckpt_0016.pt
 ```
 
-- 配置里的 `assets` / `lower` / `output` 是绝对路径，换机器要改。
-- 产物：`outputs/train/ckpt_XXXX.pt`（含策略权重、中性参考位姿、log_std）、`outputs/train/train_log.csv`。
-- 策略输出是**相对官方中性参考位姿的残差**：位置按米缩放叠加，轴向旋转后归一化并正交化，因此 `target_pose` 的正交单位向量契约恒成立，开局即能站住。
+## 7. 目录结构
 
-### 5.2 torch 原生对战评测（不导出 ONNX）
-
-```bash
-"$HB_PY" -m src.eval.torch_rollout \
-  --checkpoint outputs/train/ckpt_0016.pt \
-  --assets /mnt/hbotdata/tmp/HoloMotion/thirdparties/HoloMotion_assets/holoboxing \
-  --lower  /mnt/hbotdata/tmp/HoloMotion/models/holomotion-v2 \
-  --episodes 10 --start-index 1
+```text
+H-Bot/
+├── README.md
+├── CLAUDE.md                 # 项目协作规范
+├── configs/                  # 奖励配置
+├── docs/                     # 规则、架构、评测口径、实验登记
+├── src/
+│   ├── adapters/             # obs[1097] 切分 / target_pose[225] 还原
+│   ├── models/policy.py      # 高层策略网络
+│   ├── train/                # PPO 训练入口与奖励
+│   ├── eval/                 # torch 原生对战评测
+│   └── export/               # ONNX 导出与一致性校验
+├── scripts/                  # 环境、训练、校验、对局、验收脚本
+├── tools/                    # 门禁、探针、汇总、回放与端侧检查
+├── specs/                    # 任务规格
+├── assets/demo/              # 演示回放
+├── submit/                   # 提交模型（不入库）
+├── models/                   # 对手/基线模型（不入库）
+├── handover/                 # 合作方交接材料（不入库）
+└── outputs/                  # 训练/评测产物（不入库）
 ```
 
-- 通过官方 `run_match(reference_factory=...)` 注入口把上层 ONNX 会话换成 torch 策略，判定、观测编码、物理全走官方实现。
-- 每局约 48s（3000 帧 / 60s），结果追加写入 `outputs/eval/torch_rollout_<ckpt>.csv`；用 `--start-index` 分批续跑凑满 20 局。
-- 记录字段：`score_*`、`hit_count_*`、`fall_count_*`、`knockdown_count_*`、`ko_count_*`、`end_reason`、`winner`、`sanitized_components`、`nonfinite_values`、`abnormal_fall`（后两项非零即视为仿真/策略异常）。
+## 8. 关键经验
 
-### 5.3 门禁自证
-
-```bash
-python3 tools/verify_phase1.py --json outputs/verify/phase1.json
-"$HB_PY" tools/verify_phase2.py --json outputs/verify/phase2.json
-```
-
-退出码：`0` 全部通过 / `1` 存在 FAIL / `2` 无 FAIL 但存在 BLOCKED。
-
-### 5.4 官方镜像路径（阶段三及提交用）
-
-```bash
-scripts/run_validate.sh models/red.onnx --benchmark
-scripts/run_match.sh models/red.onnx models/blue.onnx outputs/eval/match
-```
-
-## 6. 当前进度
-
-| 阶段 | 门禁 | 状态 |
-| --- | --- | --- |
-| 一：环境搭建与接口对齐 | G1-01~G1-10 | 全 PASS（`outputs/verify/phase1.json`） |
-| 二：策略设计与训练 | G2-01~G2-08 | 全 PASS（`outputs/verify/phase2.json`） |
-| 三：ONNX 导出与本地校验 | G3 | 未开始 |
-| 四：提交与初赛 | G4 | 未开始 |
-| 五：端侧部署 | G5 | 未开始 |
-
-阶段二实测数据（单世界、4096 步 × 16 次更新）：
-
-- 参数量 1,280,883（上限 12.5M），`obs[1,1097] → target_pose(1,225)`
-- 平均奖励 0.00312 → 0.0121，训练期倒地率 0（中性参考初始化后不再一开始就趴地）
-- 20 局官方对局：0 异常倒地、0 非有限值，但**0 命中、0 分**——策略目前只学会站桩，还没学会出拳
-
-## 7. 常见问题
-
-| 现象 | 原因 / 处理 |
-| --- | --- |
-| 构建环境时进程被 `Killed`（rc=137） | 宿主机内存不足。`source scripts/train_env.sh`（`MALLOC_ARENA_MAX=2` 把峰值从 ~9.7GB 压到 ~4.8GB） |
-| `verify_bundle` 失败 / sha256 不符 | 下载被截断。`curl -C -` 续传后重跑校验；不要手动改文件名 |
-| hf-mirror 404 | URL 里多了 `datasets/`；`HoloMotion_models` 是 model 仓库，用 `/resolve/` 直连 |
-| `docker` 镜像里 `import torch` 失败 | 镜像本身不含 torch；训练/评测在宿主机 venv 跑，镜像只做格式校验与真实对战 |
-| `wp.init()` 报找不到 CUDA | `warp-lang` 1.11.0 轮子自带 CUDA Toolkit 12.9，只需驱动；别装 `/usr/local/cuda` 覆盖 |
-| 训练报 `Trying to backward through the graph a second time` | rollout 采样必须包在 `torch.no_grad()` 里（仓库代码已处理） |
-
-## 8. 已知限制
-
-1. 训练预算远低于文档建议（20M 步 + 课程学习），目前只有「站住不倒地」能力，尚无进攻行为。
-2. `G2-05` 严格口径要求每个 checkpoint ≥ 20 局；当前只对 `ckpt_0016` 跑满 20 局（每局约 48s）。
-3. 单机单世界训练，未启用并行环境；16 路并行需更大内存/显存。
-4. 阶段二验收不导出 ONNX（审查文档 C-10/C-11），格式合规与推理耗时留到阶段三。
+1. **先确认底层能力**：高层只输出目标位姿，会不会走由固定下层控制器决定；判断策略是否移动看骨盆目标是否平移，不看腿部画面。
+2. **指标先读写入代码**：奖励按函数体、有效权重和覆盖配置解释，不按名称或旧版本推断。
+3. **探针先行**：限幅、奖励、参考库、观测、控制器改动先跑分钟级探针，失败即停。
+4. **评测口径固定**：默认 10 局，差异 <20% 不作结论；20 局只用于最终候选复核。
+5. **行为先看回放**：位移统计按回合分段，排除 reset 边界；单帧异常先查重置。
+6. **权重不跨赛复用**：接口、观测布局和下层控制器一变，模型即失效；可复用的是训练、评测与部署管线。
 
 ## 9. 文档索引
 
-- [比赛详情](file:///home/yjh/H-Bot/docs/比赛详情.md) — 规则、接口、提交指南
-- [任务文档](file:///home/yjh/H-Bot/docs/任务文档.md) — 五阶段分解与里程碑
-- [架构文档](file:///home/yjh/H-Bot/docs/架构文档.md) — 两层控制架构与数据流
-- [阶段审查文档](file:///home/yjh/H-Bot/docs/阶段审查文档.md) — 契约与门禁权威来源
-- 阶段文档 `docs/阶段文档/` — 每阶段工程指南与 `tools/verify_phaseN.py` 自证入口
+- [比赛详情](docs/比赛详情.md) — 规则、接口、提交约束
+- [任务文档](docs/任务文档.md) — 阶段分解与里程碑
+- [架构文档](docs/架构文档.md) — 两层控制架构与数据流
+- [阶段审查文档](docs/阶段文档/阶段审查文档.md) — 契约与门禁权威来源
+- [训练改动清单](docs/阶段文档/训练改动清单与预期检验-20261106.md) — 改动、预期、回退与失败判定
+- [实验登记表](docs/阶段文档/训练路线/04-RL-策略微调整.md) — EXP 编号与结论
+- [评测口径](docs/阶段文档/训练路线/07-主线-评测口径与稳定性-20261114.md) — 固定种子、多对手、换边
+- [对手池](docs/对手池与选优规则.md) — 评测对手与选优规则
+- [验收流水线](docs/验收流水线使用说明.md) — ckpt 到提交前的自动检查
+- [RDK S600 端侧调研](docs/RDK-S600-端侧调研.md) — 算子支持与量化约束
+- [偏离登记](docs/偏离登记.md) — 与官方训练配置的差异
+
+## 10. 仓库分层
+
+| 层级 | 内容 | 是否入库 |
+| --- | --- | --- |
+| 公开层（面试/二次比赛） | README、`src/`、`scripts/`、`tools/`、`configs/`、`docs/` 当前主线文档、`assets/demo/` | 是 |
+| 自用层（本地） | `docs/学习记录/`、`handover/`、`outputs/`、`models/`、`submit/`、权重/数据/日志 | 否，`.gitignore` 已排除 |
+
+## 11. 边界与声明
+
+- 官方代码、资源包、底层控制器、评测镜像均不入库，只通过官方入口获取。
+- 模型由合作方训练；本仓库的贡献是接口适配、训练/评测工具链、ONNX 导出校验、回放与端侧调研。
+- 比赛已结束。仓库保留用于复盘、二次比赛起步和工程展示，不包含任何官方受限资产。

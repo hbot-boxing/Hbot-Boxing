@@ -15,7 +15,16 @@ outputs/
 
 # 官方代码与资源包（只读，按官方入口获取）
 holoboxing
-assets/
+assets/*
+!assets/demo/
+!assets/demo/*.mp4
+
+# 合作方交接材料（本地保留，不入库）
+handover/
+
+# 个人学习资料与每日总结（自用，不进公开仓库）
+docs/学习记录/
+docs/今日总结_*.md
 
 # 模型权重与导出文件（按版本单独归档，不入库）
 *.onnx

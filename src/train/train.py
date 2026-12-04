@@ -315,7 +315,7 @@ def train(config):
                 OPPONENT: torch.zeros_like(action),
             }
             next_observations, task_rewards, done, _ = env.step(actions)
-            reward = learner.reward.combine(task_rewards[AGENT], env=env, done=done)
+            reward = task_rewards[AGENT]
             fallen = env.metrics.get(AGENT, {}).get("fallen")
             fallen_count += int(fallen.sum()) if fallen is not None else 0
             for key, value_ in (
